@@ -181,10 +181,11 @@ function idOK() {
 
 /* ---------- 2 · mission ---------- */
 function choixMission(m) {
-  var L = (CFG.missions || []);
+  var L = [], MI = (CFG.missions || []);
+  MI.forEach(function (x, i) { if (!x.insp || x.insp.some(function (m) { return mN(m).toUpperCase() === mN(OP.mat).toUpperCase(); })) L.push([x, i]); });   /* V13.25 : seules les missions affectées à ce matricule */
   vue('<h2>Bonjour ' + esc(OP.nom.split(' ')[0]) + '</h2><p class="sub">Choisissez la mission que vous contrôlez.</p>' + erreur(m) +
-    (L.length ? L.map(function (x, i) { return '<button class="mis" onclick="missionOK(' + i + ')"><b>' + esc(x.client) + '</b><span>' + esc(x.code) + (x.nom ? ' · ' + esc(x.nom) : '') + (x.site ? ' · ' + esc(x.site) : '') + '</span></button>'; }).join('')
-      : '<div class="warn">Aucune mission n’est ouverte au scan. Le responsable qualité doit l’activer dans la mission (option « Scan »).</div>') +
+    (L.length ? L.map(function (p) { var x = p[0], i = p[1]; return '<button class="mis" onclick="missionOK(' + i + ')"><b>' + esc(x.client) + '</b><span>' + esc(x.code) + (x.nom ? ' · ' + esc(x.nom) : '') + (x.site ? ' · ' + esc(x.site) : '') + '</span></button>'; }).join('')
+      : '<div class="warn">Aucune mission ne vous est ouverte au scan. Le responsable qualité doit l’activer et vous l’affecter (écran 1.8).</div>') +
     '<button class="btn sec" onclick="actualiser()">Actualiser la liste</button>', 'Mission', { t: 'Ce n’est pas moi', f: function () { OP = null; SS.removeItem('ab_op'); identification(); } });
 }
 function actualiser() { SC = null; demarrer(); }
