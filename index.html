@@ -373,6 +373,9 @@ function nouveauCid() { return 'c' + Date.now().toString(36) + Math.random().toS
 function envoi1() {
   var v = valeurs1();
   if (!v.ref || !(v.qt > 0)) return;
+  if (!v.lot && !v.serial) {   /* V13.28.2 : lot introuvable → l'inspecteur doit le reconnaître, et ne pas scanner la boîte une seconde fois */
+    return demander('Aucun n° de lot lu sur cette boîte. Saisissez-le s’il est visible. Sinon confirmez qu’il est introuvable, et ne scannez PAS cette boîte une seconde fois.', 'Lot introuvable : je confirme', function () { SC.sansLot = true; envoi1b(v); });
+  }
   var q1 = (v.format === 'onetech' && !v.lot) ? 'Le n° de boîte est vide. Continuer quand même ?' : (v.format === 'knauf' && !v.dlot) ? 'La date du lot est vide. Continuer quand même ?' : '';
   if (q1) return demander(q1, 'Continuer', function () { envoi1b(v); });
   envoi1b(v);
@@ -383,7 +386,7 @@ function ouvrirLocal(v, perdu) {
   var connue = (MIS.refs || []).some(function (r) { return ABParse.cleRef(r[0]) === ABParse.cleRef(v.ref); });
   var r = { cid: SC.cid, mat: OP.mat, nom: OP.nom, mission: MIS.code, tPhone: new Date().toISOString(), attente: !connue,
     ouv: { ref: v.ref, qt: v.qt, lot: v.lot, serial: v.serial, palette: v.palette, format: v.format, brut: Object.keys(SC.champs).filter(function (k) { return k.charAt(0) !== '_'; }).map(function (k) { return k + '=' + SC.champs[k]; }).join(' | '),
-      champs: { dlot: v.dlot, po: v.po, fournisseur: v.fournisseur, saisieRef: SC.saisi.ref != null, saisieQt: SC.saisi.qt != null, saisieLot: SC.saisi.lot != null } } };
+      champs: { dlot: v.dlot, po: v.po, fournisseur: v.fournisseur, saisieRef: SC.saisi.ref != null, saisieQt: SC.saisi.qt != null, saisieLot: SC.saisi.lot != null, sansLot: !!SC.sansLot } } };
   OUT.push(r); sauveOut(); vib(80); bip();
   var b = boxDe(r); SC.box = b;
   if (perdu) toast('Réseau perdu : boîte gardée sur le téléphone');
@@ -396,7 +399,7 @@ function envoi1b(v) {
   busy(true);
   api('ouvrir', { mission: MIS.code, cid: SC.cid, ref: v.ref, qt: v.qt, lot: v.lot, serial: v.serial, palette: v.palette, format: v.format, tPhone: new Date().toISOString(),
     brut: Object.keys(SC.champs).filter(function (k) { return k.charAt(0) !== '_'; }).map(function (k) { return k + '=' + SC.champs[k]; }).join(' | '),
-    champs: { dlot: v.dlot, po: v.po, fournisseur: v.fournisseur, saisieRef: SC.saisi.ref != null, saisieQt: SC.saisi.qt != null, saisieLot: SC.saisi.lot != null } }).then(function (r) {
+    champs: { dlot: v.dlot, po: v.po, fournisseur: v.fournisseur, saisieRef: SC.saisi.ref != null, saisieQt: SC.saisi.qt != null, saisieLot: SC.saisi.lot != null, sansLot: !!SC.sansLot } }).then(function (r) {
     busy(false);
     if (r.ok) { vib(80); bip(); SC.box = r.box = r.boite; if (r.attente) return enAttente(r.boite); return MIS.nokOp ? etape2(r.boite.id, r.boite) : etape3(r.boite); }
     if (r.code === 'RESEAU') return ouvrirLocal(v, true);
