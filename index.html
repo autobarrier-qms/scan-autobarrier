@@ -119,12 +119,12 @@ function nAEnv() { return OUT.filter(function (r) { return prete(r) && !r.err; }
 /* ---------- appel au serveur : une requête texte brut, sans préparation (pas de blocage navigateur) ---------- */
 function api(act, d) {
   if (HL && act !== 'sync') return Promise.resolve({ ok: false, code: 'RESEAU', err: 'Mode hors ligne.' });
-  var ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, 30000);
+  var ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, act === 'sync' ? 90000 : 30000);   /* V13.28.4 : l'envoi groupé a plus de temps */
   var body = Object.assign({ k: CF.k, a: CF.a, act: act }, OP ? { mat: OP.mat, nom: OP.nom } : {}, d || {});
   return fetch(CF.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl.signal, redirect: 'follow' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { var er = new Error('NONJSON'); er.txt = String(t).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) + ' (HTTP ' + r.status + ')'; throw er; } }); })
     .then(function (j) { clearTimeout(to); if (!RESO) { RESO = true; majNet(); } return j; })
-    .catch(function (e) { clearTimeout(to); if (RESO) { RESO = false; majNet(); } return { ok: false, code: 'RESEAU', err: 'Réseau indisponible ou serveur trop lent. Rien n’a été enregistré : réessayez.' }; });
+    .catch(function (e) { clearTimeout(to); window.DERR = e && e.name === 'AbortError' ? 'délai dépassé (le serveur n’a pas répondu à temps)' : (e && e.txt ? 'réponse inattendue du serveur : ' + e.txt : String(e && e.message || e)); if (RESO) { RESO = false; majNet(); } return { ok: false, code: 'RESEAU', err: 'Réseau indisponible ou serveur trop lent. Rien n’a été enregistré : réessayez.' }; });
 }
 function busy(on, t) { $('#ov').textContent = t || 'Envoi en cours…'; $('#ov').classList.toggle('hid', !on); }
 function vib(n) { try { navigator.vibrate && navigator.vibrate(n || 60); } catch (e) {} }
@@ -567,11 +567,13 @@ function envoyerTout(silencieux) {
   var todo = OUT.filter(function (r) { return prete(r) && !r.err; });
   if (!todo.length) return Promise.resolve({ n: 0, err: 0 });
   var n = 0, err = 0, stop = false, lots = [];
-  for (var i = 0; i < todo.length; i += 5) lots.push(todo.slice(i, i + 5));
+  for (var i = 0; i < todo.length; i += 2) lots.push(todo.slice(i, i + 2));   /* V13.28.4 : 2 boîtes par envoi (au lieu de 5) */
   ENVOI = lots.reduce(function (p, lot) {
     return p.then(function () {
       if (stop) return;
-      return api('sync', { boites: lot.map(payload) }).then(function (r) {
+      var envoi = function () { return api('sync', { boites: lot.map(payload) }); };
+      busy(true, 'Envoi des boîtes… ' + n + '/' + todo.length);
+      return envoi().then(function (r) { return (!r.ok && r.code === 'RESEAU') ? new Promise(function (ok) { setTimeout(ok, 3000); }).then(envoi) : r; }).then(function (r) {   /* un échec réseau est retenté une fois (envoi sans risque de doublon : cid) */
         if (!r.ok) { if (r.code === 'RESEAU') { stop = true; return; } lot.forEach(function (x) { x.err = r.err || 'Envoi refusé.'; }); err += lot.length; return; }
         r.res.forEach(function (x) {
           var rec = OUT.filter(function (z) { return z.cid === x.cid; })[0]; if (!rec) return;
@@ -589,7 +591,7 @@ function envoyerClic() {
   RESO = true; majNet(); busy(true, 'Envoi des boîtes…');
   envoyerTout().then(function (res) {
     busy(false);
-    if (res.coupe) return accueil('Connexion perdue pendant l’envoi : ' + res.n + ' boîte(s) envoyée(s), le reste est conservé sur le téléphone.');
+    if (res.coupe) return accueil('Envoi interrompu : ' + res.n + ' boîte(s) envoyée(s), le reste est conservé sur le téléphone. Cause : ' + (window.DERR || 'réseau indisponible') + '.');
     accueil(res.err ? res.err + ' boîte(s) à corriger (voir ci-dessous).' : '', res.n ? '✓ ' + res.n + ' boîte(s) envoyée(s) au serveur.' : '');
   });
 }
